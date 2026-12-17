@@ -31,27 +31,119 @@
         // DADOS E PERSISTÊNCIA (INTEGRADA)
         // ==========================================
         const defaultFreteCities = [
-            { name: "Janaúba", p28: 15960, p24: 14490 }, { name: "Jaíba", p28: 17010, p24: 15435 },
-            { name: "Delfinópolis", p28: 11340, p24: 10395 }, { name: "Araçuaí", p28: 15540, p24: 13965 },
-            { name: "Pirapora", p28: 12600, p24: 11445 }, { name: "Lassance", p28: 11445, p24: 10395 }
+            { name: "Janaúba", p28: 15960, p24: 14490 },
+            { name: "Delfinópolis", p28: 11340, p24: 10395 },
+            { name: "Araçuaí", p28: 15540, p24: 13965 },
+	    { name: "Jequitinhonha", p28: 15540, p24: 13965 },
+            { name: "Pirapora", p28: 12600, p24: 11445 },
+            { name: "Lassance", p28: 11445, p24: 10395 },
+            { name: "Nova Porteirinha", p28: 15960, p24: 14490 },
+            { name: "Francisco Sá", p28: 15960, p24: 14490 },
+            { name: "São Francisco", p28: 16380, p24: 14910 },
+            { name: "Capitão Enéas", p28: 15960, p24: 14490 },
+            { name: "Verdelândia", p28: 17010, p24: 15435 },
+            { name: "Itacarambi", p28: 17010, p24: 15435 },
+            { name: "Espinosa", p28: 17010, p24: 15435 },
+            { name: "Jaíba", p28: 17010, p24: 15435 },
+	    { name: "Matias Cardoso", p28: 17010, p24: 15435 }
         ];
+        // Mude este valor sempre que quiser forçar a lista padrão acima a sobrescrever a lista salva no navegador.
+        const FRETE_CITIES_VERSION = '2026-12-12';
 
-        let freteCities = JSON.parse(localStorage.getItem('frete_cities')) || defaultFreteCities;
-        let freteNotes  = JSON.parse(localStorage.getItem('frete_notes')) || [];
-        let matrizColunasExtra = {}; 
+        function loadJSON(key, fallback) {
+            try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
+            catch (e) { return fallback; }
+        }
+        function escHtml(s) {
+            return String(s === null || s === undefined ? '' : s)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+        function fmtBRL(v) { return (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+        function fmtKgBR(v) { return (Number(v) || 0).toLocaleString('pt-BR') + ' KG'; }
+        function setText(id, text) { const el = document.getElementById(id); if (el) el.innerText = text; }
+
+        // ----- Municípios (a lista nova sobrescreve a salva uma única vez) -----
+        let freteCities;
+        if (localStorage.getItem('frete_cities_version') !== FRETE_CITIES_VERSION) {
+            freteCities = defaultFreteCities.map(c => ({ ...c }));
+            localStorage.setItem('frete_cities', JSON.stringify(freteCities));
+            localStorage.setItem('frete_cities_version', FRETE_CITIES_VERSION);
+        } else {
+            freteCities = loadJSON('frete_cities', null);
+            if (!Array.isArray(freteCities) || freteCities.length === 0) freteCities = defaultFreteCities.map(c => ({ ...c }));
+        }
+
+        // ----- Placas pré-cadastradas: { plate, pallets: 'p28' | 'p24' } -----
+        let fretePlates = loadJSON('frete_plates', []);
+        if (!Array.isArray(fretePlates)) fretePlates = [];
+        fretePlates = fretePlates
+            .filter(p => p && p.plate)
+            .map(p => ({ plate: String(p.plate), pallets: p.pallets === 'p24' ? 'p24' : 'p28' }));
+
+        // ----- Cargas: { id, plate, carreta, notes: [{ colId, city, number, place, weight }] } -----
+        function newLoadId() { return 'load_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+        function normalizeNotes(arr) {
+            if (!Array.isArray(arr)) return [];
+            return arr.map(n => ({
+                colId: n.colId || null,
+                city: n.city || '',
+                number: n.number || '',
+                place: n.place || '',
+                weight: Math.max(0, Number(n.weight) || 0)
+            }));
+        }
+        let freteLoads = loadJSON('frete_loads', null);
+        if (!Array.isArray(freteLoads) || freteLoads.length === 0) {
+            // Migração: as notas que já estavam salvas viram a "Carga 1"
+            freteLoads = [{ id: newLoadId(), plate: '', carreta: 'p28', notes: normalizeNotes(loadJSON('frete_notes', [])) }];
+        } else {
+            freteLoads = freteLoads.map(l => ({
+                id: l.id || newLoadId(),
+                plate: l.plate || '',
+                carreta: l.carreta === 'p24' ? 'p24' : 'p28',
+                notes: normalizeNotes(l.notes)
+            }));
+        }
+        let matrizColunasExtra = {};
 
         function saveFreteStorage() { localStorage.setItem('frete_cities', JSON.stringify(freteCities)); }
-        function saveFreteNotesStorage() { localStorage.setItem('frete_notes', JSON.stringify(freteNotes)); }
+        function saveFretePlates() { localStorage.setItem('frete_plates', JSON.stringify(fretePlates)); }
+        function saveFreteLoads() { localStorage.setItem('frete_loads', JSON.stringify(freteLoads)); }
+        function saveFreteNotesStorage() { saveFreteLoads(); } // compatibilidade com o código da Matriz
+        saveFreteLoads();
 
         // ==========================================
         // APP 1: FRETE LÓGICA E RENDERIZAÇÃO
         // ==========================================
-        function initFrete() { renderAdminTable(); calculateFrete(); }
+        function initFrete() { renderPlatesAdmin(); renderAdminTable(); renderLoads(); }
 
+        // ---------- helpers ----------
+        function plateKey(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+        function cleanPlate(v) {
+            const c = String(v || '').toUpperCase().replace(/\s+/g, ' ').trim();
+            return plateKey(c) ? c : '';
+        }
+        function findPlateIndex(v) {
+            const k = plateKey(v);
+            if (!k) return -1;
+            return fretePlates.findIndex(p => plateKey(p.plate) === k);
+        }
+        function palletsLabel(t) { return t === 'p24' ? '24 paletes' : '28 paletes'; }
+        function getLoad(id) { return freteLoads.find(l => l.id === id); }
+        function findNoteByColId(colId) {
+            for (const load of freteLoads) {
+                const index = load.notes.findIndex(n => n.colId === colId);
+                if (index >= 0) return { load, index };
+            }
+            return null;
+        }
+
+        // ---------- cadastro de municípios ----------
         function renderAdminTable() {
             const tbody = document.getElementById('adminCitiesTableBody'); tbody.innerHTML = '';
             freteCities.forEach((city, index) => {
-                tbody.innerHTML += `<tr><td class="p-2 font-medium text-gray-900">${city.name}</td><td class="p-2">${city.p28}</td><td class="p-2">${city.p24}</td><td class="p-2 text-center"><button onclick="deleteCity(${index})" class="text-red-600 hover:text-red-800 font-medium">Excluir</button></td></tr>`;
+                tbody.innerHTML += `<tr><td class="p-2 font-medium text-gray-900">${escHtml(city.name)}</td><td class="p-2">${city.p28}</td><td class="p-2">${city.p24}</td><td class="p-2 text-center"><button onclick="deleteCity(${index})" class="text-red-600 hover:text-red-800 font-medium">Excluir</button></td></tr>`;
             });
         }
 
@@ -63,19 +155,205 @@
             if (freteCities.some(c => c.name.toLowerCase() === name.toLowerCase())) return alert("Município já cadastrado!");
             freteCities.push({ name, p28, p24 }); saveFreteStorage();
             document.getElementById('newCityName').value = ''; document.getElementById('newCityP28').value = ''; document.getElementById('newCityP24').value = '';
-            renderAdminTable(); calculateFrete();
+            renderAdminTable(); renderLoads();
         }
 
         function deleteCity(index) {
-            if (confirm(`Excluir município "${freteCities[index].name}"?`)) { freteCities.splice(index, 1); saveFreteStorage(); renderAdminTable(); calculateFrete(); }
+            if (confirm(`Excluir município "${freteCities[index].name}"?`)) { freteCities.splice(index, 1); saveFreteStorage(); renderAdminTable(); renderLoads(); }
+        }
+
+        // ---------- cadastro de placas ----------
+        function renderPlatesAdmin() {
+            const tbody = document.getElementById('platesTableBody');
+            if (!tbody) return;
+            if (fretePlates.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="3" class="p-3 text-center text-gray-400">Nenhuma placa cadastrada ainda.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = fretePlates.map((p, i) => `
+                <tr>
+                    <td class="p-2"><input type="text" value="${escHtml(p.plate)}" onchange="renamePlate(${i}, this.value)" maxlength="12" class="w-full uppercase font-semibold bg-transparent border border-transparent hover:border-gray-300 focus:bg-white focus:border-blue-500 rounded p-1 outline-none transition"></td>
+                    <td class="p-2">
+                        <select onchange="setPlatePallets(${i}, this.value)" class="bg-transparent border border-transparent hover:border-gray-300 focus:bg-white focus:border-blue-500 rounded p-1 outline-none cursor-pointer">
+                            <option value="p28" ${p.pallets === 'p28' ? 'selected' : ''}>28 paletes</option>
+                            <option value="p24" ${p.pallets === 'p24' ? 'selected' : ''}>24 paletes</option>
+                        </select>
+                    </td>
+                    <td class="p-2 text-center"><button onclick="deletePlate(${i})" class="text-red-600 hover:text-red-800 font-medium">Excluir</button></td>
+                </tr>`).join('');
+        }
+
+        function addNewPlate() {
+            const plate = cleanPlate(document.getElementById('newPlateName').value);
+            const pallets = document.getElementById('newPlatePallets').value === 'p24' ? 'p24' : 'p28';
+            if (!plate) return alert("Digite a placa.");
+            if (findPlateIndex(plate) >= 0) return alert("Placa já cadastrada!");
+            fretePlates.push({ plate, pallets }); saveFretePlates();
+            document.getElementById('newPlateName').value = '';
+            renderPlatesAdmin();
+        }
+
+        function renamePlate(index, value) {
+            const plate = cleanPlate(value);
+            const oldPlate = fretePlates[index].plate;
+            const dup = findPlateIndex(plate);
+            if (!plate || (dup >= 0 && dup !== index)) {
+                alert(!plate ? "Digite a placa." : "Já existe outra placa com esse número.");
+                renderPlatesAdmin(); return;
+            }
+            fretePlates[index].plate = plate; saveFretePlates();
+            // as cargas que usavam a placa antiga passam a mostrar o novo número
+            let changed = false;
+            freteLoads.forEach(l => { if (plateKey(l.plate) === plateKey(oldPlate)) { l.plate = plate; changed = true; } });
+            if (changed) { saveFreteLoads(); renderLoads(); }
+            renderPlatesAdmin();
+        }
+
+        function setPlatePallets(index, value) {
+            fretePlates[index].pallets = value === 'p24' ? 'p24' : 'p28';
+            saveFretePlates();
+        }
+
+        function deletePlate(index) {
+            if (!confirm(`Excluir a placa "${fretePlates[index].plate}" da lista de placas salvas?`)) return;
+            fretePlates.splice(index, 1); saveFretePlates(); renderPlatesAdmin();
+        }
+
+        // ---------- campo de placa em cada carga (lista de sugestões) ----------
+        function renderPlateList(loadId) {
+            const box = document.getElementById('plateList-' + loadId);
+            const input = document.getElementById('plate-' + loadId);
+            if (!box || !input) return;
+            const key = plateKey(input.value);
+            const exact = fretePlates.some(p => plateKey(p.plate) === key);
+            let html;
+            if (fretePlates.length === 0) {
+                html = '<div class="p-3 text-xs text-gray-400">Nenhuma placa salva. Digite uma nova: ela será salva automaticamente.</div>';
+            } else {
+                const items = fretePlates
+                    .map((p, i) => ({ p, i }))
+                    .filter(o => !key || exact || plateKey(o.p.plate).includes(key));
+                if (items.length === 0) {
+                    html = '<div class="p-3 text-xs text-gray-400">Placa nova: será salva ao confirmar.</div>';
+                } else {
+                    html = items.map(o => `<div onmousedown="event.preventDefault(); pickPlate('${loadId}', ${o.i})" class="flex items-center justify-between gap-2 px-3 py-2 hover:bg-blue-50 cursor-pointer border-b border-gray-100 last:border-b-0">
+                        <span class="text-sm font-semibold text-gray-800 break-all leading-tight">${escHtml(o.p.plate)}</span>
+                        <button type="button" title="Remover dos salvos" onmousedown="event.preventDefault(); event.stopPropagation(); removePlateFromList('${loadId}', ${o.i})" class="px-1.5 text-red-400 hover:text-red-600 font-bold">✕</button>
+                    </div>`).join('');
+                }
+            }
+            box.innerHTML = html;
+            box.classList.remove('hidden');
+        }
+        // ✕ na lista: remove a placa dos salvos (a carga que está usando o texto continua funcionando)
+        function removePlateFromList(loadId, plateIndex) {
+            const p = fretePlates[plateIndex]; if (!p) return;
+            if (confirm(`Remover a placa "${p.plate}" dos salvos?`)) {
+                fretePlates.splice(plateIndex, 1); saveFretePlates(); renderPlatesAdmin();
+            }
+            const input = document.getElementById('plate-' + loadId);
+            if (input) { input.focus(); renderPlateList(loadId); }
+        }
+        function openPlateList(loadId) { renderPlateList(loadId); }
+        function closePlateList(loadId) {
+            const box = document.getElementById('plateList-' + loadId);
+            if (box) box.classList.add('hidden');
+        }
+        function plateKeydown(ev, loadId) {
+            if (ev.key === 'Enter') { ev.preventDefault(); ev.target.blur(); }
+            else if (ev.key === 'Escape') { closePlateList(loadId); }
+        }
+        function pickPlate(loadId, plateIndex) {
+            const p = fretePlates[plateIndex];
+            const input = document.getElementById('plate-' + loadId);
+            if (!p || !input) return;
+            input.value = p.plate;
+            commitPlate(loadId, p.plate);
+            closePlateList(loadId);
+        }
+        function syncCarretaRadios(load) {
+            document.querySelectorAll('input[name="carreta-' + load.id + '"]').forEach(r => { r.checked = (r.value === load.carreta); });
+        }
+
+        // Confirma a placa do campo:
+        //  - se é uma placa já salva (outra), carrega os paletes dela;
+        //  - se o campo já tinha uma placa salva e o texto foi alterado, a placa salva passa a ter o novo texto (mesmos paletes);
+        //  - se o campo estava vazio e a placa é nova, ela é salva na lista.
+        // Apagar o texto do campo NÃO apaga a placa da lista e o cálculo segue normal.
+        function commitPlate(loadId, value) {
+            const load = getLoad(loadId); if (!load) return;
+            const clean = cleanPlate(value);
+            const prev = load.plate;
+            const prevIdx = prev ? findPlateIndex(prev) : -1;
+            load.plate = clean;
+            if (clean) {
+                const idx = findPlateIndex(clean);
+                if (idx >= 0 && idx !== prevIdx) {
+                    // escolheu/digitou outra placa que já existe
+                    load.plate = fretePlates[idx].plate;
+                    load.carreta = fretePlates[idx].pallets;
+                    syncCarretaRadios(load);
+                } else if (prevIdx >= 0) {
+                    // alterou o texto da placa que estava no campo: salva a alteração na placa salva
+                    const oldPlate = fretePlates[prevIdx].plate;
+                    fretePlates[prevIdx].plate = clean;
+                    freteLoads.forEach(l => { if (l.id !== load.id && plateKey(l.plate) === plateKey(oldPlate)) l.plate = clean; });
+                    saveFretePlates(); renderPlatesAdmin();
+                    if (freteLoads.length > 1) { saveFreteLoads(); renderLoads(); return; }
+                } else {
+                    fretePlates.push({ plate: clean, pallets: load.carreta });
+                    saveFretePlates(); renderPlatesAdmin();
+                }
+            }
+            const input = document.getElementById('plate-' + loadId);
+            if (input) input.value = load.plate;
+            saveFreteLoads(); refreshLoadValues(loadId);
+        }
+
+        // Troca de paletes: se a carga tem placa, a placa guarda a nova configuração
+        function setLoadCarreta(loadId, value) {
+            const load = getLoad(loadId); if (!load) return;
+            load.carreta = value === 'p24' ? 'p24' : 'p28';
+            if (load.plate) {
+                const idx = findPlateIndex(load.plate);
+                if (idx >= 0) fretePlates[idx].pallets = load.carreta;
+                else fretePlates.push({ plate: load.plate, pallets: load.carreta });
+                saveFretePlates(); renderPlatesAdmin();
+            }
+            saveFreteLoads(); refreshLoadValues(loadId);
+        }
+
+        // ---------- cargas ----------
+        function addLoad() {
+            const id = newLoadId();
+            freteLoads.push({ id, plate: '', carreta: 'p28', notes: [] });
+            saveFreteLoads(); renderLoads();
+            const el = document.getElementById('load-' + id);
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function removeLoad(loadId) {
+            if (freteLoads.length <= 1) return;
+            const idx = freteLoads.findIndex(l => l.id === loadId);
+            if (idx < 0) return;
+            if (!confirm(`Remover a Carga ${idx + 1} e todas as notas dela?`)) return;
+            let matrizMudou = false;
+            freteLoads[idx].notes.forEach(n => {
+                if (n.colId && matrizColunasExtra[n.colId]) { matrizColunasExtra[n.colId].includeFrete = false; matrizMudou = true; }
+            });
+            if (matrizMudou) saveMatrizState();
+            freteLoads.splice(idx, 1);
+            saveFreteLoads(); renderLoads();
         }
 
         // Atualiza campos in-line do Frete e sincroniza de volta pra Matriz se for vinculado
-        function updateNoteField(index, field, value) {
-            if (field === 'weight') freteNotes[index][field] = Math.max(0, parseFloat(value) || 0);
-            else freteNotes[index][field] = value;
-            
-            const colId = freteNotes[index].colId;
+        function updateNoteField(loadId, index, field, value) {
+            const load = getLoad(loadId); if (!load || !load.notes[index]) return;
+            const note = load.notes[index];
+            if (field === 'weight') note.weight = Math.max(0, parseFloat(value) || 0);
+            else note[field] = value;
+
+            const colId = note.colId;
             if (colId && matrizColunasExtra[colId]) {
                 if (field === 'place') matrizColunasExtra[colId].nome = value;
                 if (field === 'number') matrizColunasExtra[colId].nf = value;
@@ -83,79 +361,232 @@
                 saveMatrizState();
             }
 
-            saveFreteNotesStorage(); calculateFrete();
+            saveFreteLoads(); refreshLoadValues(loadId);
         }
 
         // Inserção com TODOS os campos opcionais
-        function addInlineFreteNote() {
-            const number = document.getElementById('inlineNumber').value.trim();
-            const city = document.getElementById('inlineCity').value || '';
-            const place = document.getElementById('inlinePlace').value.trim();
-            const weight = parseFloat(document.getElementById('inlineWeight').value) || 0;
+        function addInlineFreteNote(loadId) {
+            const load = getLoad(loadId); if (!load) return;
+            const number = document.getElementById('inlineNumber-' + loadId).value.trim();
+            const city = document.getElementById('inlineCity-' + loadId).value || '';
+            const place = document.getElementById('inlinePlace-' + loadId).value.trim();
+            const weight = parseFloat(document.getElementById('inlineWeight-' + loadId).value) || 0;
 
-            freteNotes.push({ colId: null, city, number, place, weight });
-            saveFreteNotesStorage(); calculateFrete();
+            load.notes.push({ colId: null, city, number, place, weight });
+            saveFreteLoads(); renderLoads();
+            const next = document.getElementById('inlineNumber-' + loadId);
+            if (next) next.focus();
         }
 
-        function removeFreteNote(index) {
-            const note = freteNotes[index];
-            if (note.colId && matrizColunasExtra[note.colId]) {
+        function removeFreteNote(loadId, index) {
+            const load = getLoad(loadId); if (!load) return;
+            const note = load.notes[index];
+            if (note && note.colId && matrizColunasExtra[note.colId]) {
                 matrizColunasExtra[note.colId].includeFrete = false;
                 saveMatrizState();
             }
-            freteNotes.splice(index, 1);
-            saveFreteNotesStorage(); calculateFrete();
+            load.notes.splice(index, 1);
+            saveFreteLoads(); renderLoads();
         }
 
-        function calculateFrete() {
-            const selectedCarretaType = document.querySelector('input[name="carretaType"]:checked').value;
-            const totalWeight = freteNotes.reduce((sum, n) => sum + n.weight, 0);
-            document.getElementById('totalWeightDisplay').innerText = totalWeight.toLocaleString('pt-BR') + ' KG';
+        // ---------- reordenar notas arrastando a alça (⋮⋮) para cima ou para baixo ----------
+        let rowDrag = null;
+        function startRowDrag(ev, loadId, index) {
+            if (ev.button !== undefined && ev.button !== 0) return;
+            ev.preventDefault();
+            const tr = ev.currentTarget.closest('tr');
+            rowDrag = { loadId, from: index, insertPos: index, tr, tbody: tr.parentElement };
+            tr.style.opacity = '0.5';
+            document.body.style.userSelect = 'none';
+            document.body.style.cursor = 'grabbing';
+            document.addEventListener('pointermove', onRowDragMove);
+            document.addEventListener('pointerup', onRowDragEnd);
+            document.addEventListener('pointercancel', onRowDragEnd);
+        }
+        function clearRowDragMarks() {
+            if (!rowDrag) return;
+            rowDrag.tbody.querySelectorAll('tr[data-note-row]').forEach(r => { r.style.boxShadow = ''; });
+        }
+        function onRowDragMove(ev) {
+            if (!rowDrag) return;
+            const rows = Array.from(rowDrag.tbody.querySelectorAll('tr[data-note-row]'));
+            let pos = rows.length;
+            for (let i = 0; i < rows.length; i++) {
+                const rect = rows[i].getBoundingClientRect();
+                if (ev.clientY < rect.top + rect.height / 2) { pos = i; break; }
+            }
+            rowDrag.insertPos = pos;
+            clearRowDragMarks();
+            if (pos < rows.length) rows[pos].style.boxShadow = 'inset 0 3px 0 #2563eb';
+            else if (rows.length) rows[rows.length - 1].style.boxShadow = 'inset 0 -3px 0 #2563eb';
+            if (ev.clientY < 60) window.scrollBy(0, -14);
+            else if (ev.clientY > window.innerHeight - 60) window.scrollBy(0, 14);
+        }
+        function onRowDragEnd() {
+            if (!rowDrag) return;
+            document.removeEventListener('pointermove', onRowDragMove);
+            document.removeEventListener('pointerup', onRowDragEnd);
+            document.removeEventListener('pointercancel', onRowDragEnd);
+            document.body.style.userSelect = '';
+            document.body.style.cursor = '';
+            clearRowDragMarks();
+            rowDrag.tr.style.opacity = '';
+            const { loadId, from, insertPos } = rowDrag;
+            rowDrag = null;
+            const to = insertPos > from ? insertPos - 1 : insertPos;
+            if (to === from) return;
+            const load = getLoad(loadId); if (!load) return;
+            const [moved] = load.notes.splice(from, 1);
+            load.notes.splice(to, 0, moved);
+            saveFreteLoads(); renderLoads();
+        }
 
-            const tbody = document.getElementById('notesTableBody'); tbody.innerHTML = '';
+        // ---------- cálculo (cada carga tem o seu próprio total de peso) ----------
+        function computeLoad(load) {
+            const totalWeight = load.notes.reduce((sum, n) => sum + (Number(n.weight) || 0), 0);
             let totalDistributed = 0;
-
-            freteNotes.forEach((note, index) => {
+            const values = load.notes.map(note => {
                 const cityData = freteCities.find(c => c.name === note.city);
-                let valorRateio = 0;
+                let valor = 0;
                 if (cityData && totalWeight > 0) {
-                    const freteReferencia = selectedCarretaType === 'p28' ? cityData.p28 : cityData.p24;
-                    valorRateio = (note.weight / totalWeight) * freteReferencia;
+                    const freteReferencia = load.carreta === 'p24' ? cityData.p24 : cityData.p28;
+                    valor = ((Number(note.weight) || 0) / totalWeight) * freteReferencia;
                 }
-                totalDistributed += valorRateio;
-
-                let cityOptions = '<option value="">Sem Destino...</option>';
-                freteCities.forEach(city => {
-                    const isSelected = city.name === note.city ? 'selected' : '';
-                    cityOptions += `<option value="${city.name}" ${isSelected}>${city.name}</option>`;
-                });
-
-                tbody.innerHTML += `
-                    <tr class="hover:bg-gray-50 border-b border-gray-100 ${note.colId ? 'bg-blue-50' : ''}">
-                        <td class="p-2"><input type="text" value="${note.number}" onchange="updateNoteField(${index}, 'number', this.value)" class="w-full bg-transparent border border-transparent hover:border-gray-300 focus:bg-white focus:border-blue-500 rounded p-1 font-semibold text-gray-700 outline-none transition" placeholder="S/N"></td>
-                        <td class="p-2"><select onchange="updateNoteField(${index}, 'city', this.value)" class="w-full bg-transparent border border-transparent hover:border-gray-300 focus:bg-white focus:border-blue-500 rounded p-1 font-medium text-blue-800 outline-none transition cursor-pointer">${cityOptions}</select></td>
-                        <td class="p-2"><input type="text" value="${note.place}" onchange="updateNoteField(${index}, 'place', this.value)" class="w-full bg-transparent border border-transparent hover:border-gray-300 focus:bg-white focus:border-blue-500 rounded p-1 text-gray-600 outline-none transition" placeholder="Local/Nome"></td>
-                        <td class="p-2"><input type="number" step="any" value="${note.weight}" onchange="updateNoteField(${index}, 'weight', this.value)" class="w-full bg-transparent border border-transparent hover:border-gray-300 focus:bg-white focus:border-blue-500 rounded p-1 text-gray-600 outline-none transition" placeholder="0"></td>
-                        <td class="p-3 text-right font-bold text-green-700 whitespace-nowrap">${valorRateio.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td>
-                        <td class="p-3 text-center"><button onclick="removeFreteNote(${index})" class="text-red-500 hover:text-red-700 font-medium transition">Remover</button></td>
-                    </tr>`;
+                totalDistributed += valor;
+                return valor;
             });
-
-            let newCityOptions = '<option value="" disabled selected>Selecione o Destino...</option>';
-            freteCities.forEach(city => { newCityOptions += `<option value="${city.name}">${city.name}</option>`; });
-
-            tbody.innerHTML += `
-                <tr class="bg-blue-50/40 border-t-2 border-blue-100">
-                    <td class="p-2"><input type="text" id="inlineNumber" placeholder="Nº Nota" class="w-full bg-white border border-gray-300 rounded p-1.5 font-semibold outline-none"></td>
-                    <td class="p-2"><select id="inlineCity" class="w-full bg-white border border-gray-300 rounded p-1.5 font-medium outline-none cursor-pointer">${newCityOptions}</select></td>
-                    <td class="p-2"><input type="text" id="inlinePlace" placeholder="Cliente/Local" class="w-full bg-white border border-gray-300 rounded p-1.5 outline-none"></td>
-                    <td class="p-2"><input type="number" id="inlineWeight" step="any" placeholder="Ex: 1500" class="w-full bg-white border border-gray-300 rounded p-1.5 outline-none"></td>
-                    <td class="p-3 text-right text-gray-400 font-mono text-xs italic align-middle">-</td>
-                    <td class="p-2 text-center align-middle"><button onclick="addInlineFreteNote()" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-1.5 px-3 rounded-lg text-xs transition whitespace-nowrap">+ Incluir</button></td>
-                </tr>`;
-            
-            document.getElementById('totalDistributedDisplay').innerText = totalDistributed.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+            return { totalWeight, totalDistributed, values };
         }
+
+        // Atualiza só os números na tela (sem redesenhar), para não perder o foco de quem está digitando
+        function refreshLoadValues(loadId) {
+            const load = getLoad(loadId); if (!load) return;
+            const r = computeLoad(load);
+            setText('w-' + loadId, fmtKgBR(r.totalWeight));
+            setText('d-' + loadId, fmtBRL(r.totalDistributed));
+            r.values.forEach((v, i) => setText('v-' + loadId + '-' + i, fmtBRL(v)));
+            refreshGrandTotal();
+        }
+
+        function refreshGrandTotal() {
+            const box = document.getElementById('grandTotalBox');
+            if (!box) return;
+            if (freteLoads.length < 2) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+            let w = 0, d = 0;
+            freteLoads.forEach(l => { const r = computeLoad(l); w += r.totalWeight; d += r.totalDistributed; });
+            box.classList.remove('hidden');
+            box.innerHTML = `
+                <h2 class="text-sm font-bold uppercase text-gray-500 mb-3">📦 Total geral · ${freteLoads.length} cargas</h2>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div class="bg-gray-50 p-3 rounded-lg border border-gray-200"><span class="text-xs text-gray-400 block uppercase font-bold">Peso total das cargas</span><span class="text-xl font-bold text-gray-800">${fmtKgBR(w)}</span></div>
+                    <div class="bg-gray-50 p-3 rounded-lg border border-gray-200"><span class="text-xs text-gray-400 block uppercase font-bold">Frete total distribuído</span><span class="text-xl font-bold text-green-700">${fmtBRL(d)}</span></div>
+                </div>`;
+        }
+
+        function renderLoadHTML(load, li) {
+            const id = load.id;
+            const cityOptionsFor = (selected) => {
+                let o = '<option value="">Sem Município...</option>';
+                freteCities.forEach(c => { o += `<option value="${escHtml(c.name)}" ${c.name === selected ? 'selected' : ''}>${escHtml(c.name)}</option>`; });
+                return o;
+            };
+            let newCityOptions = '<option value="" disabled selected>Selecione o Município...</option>';
+            freteCities.forEach(c => { newCityOptions += `<option value="${escHtml(c.name)}">${escHtml(c.name)}</option>`; });
+
+            const rows = load.notes.map((note, index) => `
+                <tr data-note-row class="hover:bg-gray-50 border-b border-gray-100 ${note.colId ? 'bg-blue-50' : ''}">
+                    <td class="p-2 text-center text-gray-400 hover:text-blue-600 cursor-grab select-none" style="touch-action:none;width:28px" title="Arraste para mudar a ordem" onpointerdown="startRowDrag(event, '${id}', ${index})">⋮⋮</td>
+                    <td class="p-2"><input type="text" value="${escHtml(note.number)}" onchange="updateNoteField('${id}', ${index}, 'number', this.value)" class="w-full bg-transparent border border-transparent hover:border-gray-300 focus:bg-white focus:border-blue-500 rounded p-1 font-semibold text-gray-700 outline-none transition" placeholder="S/N"></td>
+                    <td class="p-2"><input type="text" value="${escHtml(note.place)}" onchange="updateNoteField('${id}', ${index}, 'place', this.value)" class="w-full bg-transparent border border-transparent hover:border-gray-300 focus:bg-white focus:border-blue-500 rounded p-1 text-gray-600 outline-none transition" placeholder="Local/Nome"></td>
+                    <td class="p-2"><input type="number" step="any" value="${note.weight}" onchange="updateNoteField('${id}', ${index}, 'weight', this.value)" class="w-full bg-transparent border border-transparent hover:border-gray-300 focus:bg-white focus:border-blue-500 rounded p-1 text-gray-600 outline-none transition" placeholder="0"></td>
+                    <td id="v-${id}-${index}" class="p-3 text-right font-bold text-green-700 whitespace-nowrap">R$ 0,00</td>
+                    <td class="p-2"><select onchange="updateNoteField('${id}', ${index}, 'city', this.value)" class="w-full bg-transparent border border-transparent hover:border-gray-300 focus:bg-white focus:border-blue-500 rounded p-1 font-medium text-blue-800 outline-none transition cursor-pointer">${cityOptionsFor(note.city)}</select></td>
+                    <td class="p-3 text-center"><button onclick="removeFreteNote('${id}', ${index})" class="text-red-500 hover:text-red-700 font-medium transition">Remover</button></td>
+                </tr>`).join('');
+
+            const enter = `onkeydown="if(event.key==='Enter'){addInlineFreteNote('${id}')}"`;
+
+            return `
+            <section id="load-${id}" class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 space-y-6">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-lg font-bold text-blue-800 flex items-center gap-2"><span>🚛</span> Carga ${li + 1}</h2>
+                    ${freteLoads.length > 1 ? `<button onclick="removeLoad('${id}')" class="text-red-500 hover:text-red-700 text-sm font-medium transition">✕ Remover carga</button>` : ''}
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4 items-center bg-gray-50 p-4 rounded-xl border border-gray-100">
+                    <div class="relative">
+                        <label class="block text-xs font-bold uppercase text-gray-500 mb-1.5">🔖 Placa</label>
+                        <input type="text" id="plate-${id}" value="${escHtml(load.plate)}" placeholder="Digite ou escolha" autocomplete="off" maxlength="12"
+                            class="w-full uppercase text-sm font-semibold border border-gray-300 rounded-lg p-2 bg-white outline-none focus:border-blue-500"
+                            onfocus="openPlateList('${id}')" onclick="openPlateList('${id}')" oninput="renderPlateList('${id}')"
+                            onchange="commitPlate('${id}', this.value)" onblur="closePlateList('${id}')" onkeydown="plateKeydown(event, '${id}')">
+                        <div id="plateList-${id}" onmousedown="event.preventDefault()" class="hidden absolute z-20 left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-lg"></div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-gray-500 mb-1.5">🚛 Tipo de Carreta</label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <label class="border bg-white p-2 rounded-lg text-center cursor-pointer block hover:bg-gray-50 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50 text-sm shadow-sm">
+                                <input type="radio" name="carreta-${id}" value="p28" ${load.carreta !== 'p24' ? 'checked' : ''} onchange="setLoadCarreta('${id}', 'p28')" class="hidden">
+                                <span class="block font-semibold text-gray-800">28 Paletes</span>
+                            </label>
+                            <label class="border bg-white p-2 rounded-lg text-center cursor-pointer block hover:bg-gray-50 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50 text-sm shadow-sm">
+                                <input type="radio" name="carreta-${id}" value="p24" ${load.carreta === 'p24' ? 'checked' : ''} onchange="setLoadCarreta('${id}', 'p24')" class="hidden">
+                                <span class="block font-semibold text-gray-800">24 Paletes</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="bg-white p-3 rounded-lg border border-gray-200 shadow-sm h-full flex flex-col justify-center">
+                        <span class="text-xs text-gray-400 block uppercase font-bold">Peso Total Carga</span>
+                        <span id="w-${id}" class="text-xl font-bold text-gray-800">0 KG</span>
+                    </div>
+                    <div class="bg-white p-3 rounded-lg border border-gray-200 shadow-sm h-full flex flex-col justify-center">
+                        <span class="text-xs text-gray-400 block uppercase font-bold">Total Distribuído</span>
+                        <span id="d-${id}" class="text-xl font-bold text-green-700">R$ 0,00</span>
+                    </div>
+                </div>
+
+                <div>
+                    <h3 class="text-base font-semibold text-gray-800 mb-3 flex items-center gap-2"><span>📊</span> Notas Fiscais e Detalhamento da Viagem</h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm text-left text-gray-600">
+                            <thead class="text-xs uppercase bg-gray-100 text-gray-700 border-b">
+                                <tr>
+                                    <th class="p-3 w-8"></th>
+                                    <th class="p-3 w-1/6">Nota</th>
+                                    <th class="p-3 w-1/4">Lugar / Cliente</th>
+                                    <th class="p-3 w-1/6">Peso (KG)</th>
+                                    <th class="p-3 text-right w-1/6">Valor do Frete</th>
+                                    <th class="p-3 w-1/4">Município Origem</th>
+                                    <th class="p-3 text-center w-24">Ações</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100">
+                                ${rows}
+                                <tr class="bg-blue-50/40 border-t-2 border-blue-100">
+                                    <td></td>
+                                    <td class="p-2"><input type="text" id="inlineNumber-${id}" placeholder="Nº Nota" ${enter} class="w-full bg-white border border-gray-300 rounded p-1.5 font-semibold outline-none"></td>
+                                    <td class="p-2"><input type="text" id="inlinePlace-${id}" placeholder="Cliente/Local" ${enter} class="w-full bg-white border border-gray-300 rounded p-1.5 outline-none"></td>
+                                    <td class="p-2"><input type="number" id="inlineWeight-${id}" step="any" placeholder="Ex: 1500" ${enter} class="w-full bg-white border border-gray-300 rounded p-1.5 outline-none"></td>
+                                    <td class="p-3 text-right text-gray-400 font-mono text-xs italic align-middle">-</td>
+                                    <td class="p-2"><select id="inlineCity-${id}" class="w-full bg-white border border-gray-300 rounded p-1.5 font-medium outline-none cursor-pointer">${newCityOptions}</select></td>
+                                    <td class="p-2 text-center align-middle"><button onclick="addInlineFreteNote('${id}')" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-1.5 px-3 rounded-lg text-xs transition whitespace-nowrap">+ Incluir</button></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>`;
+        }
+
+        function renderLoads() {
+            const container = document.getElementById('loadsContainer');
+            if (!container) return;
+            container.innerHTML = freteLoads.map((load, li) => renderLoadHTML(load, li)).join('');
+            freteLoads.forEach(l => refreshLoadValues(l.id));
+            refreshGrandTotal();
+        }
+
+        function calculateFrete() { renderLoads(); } // compatibilidade com o código da Matriz
 
 
         // ==========================================
@@ -232,7 +663,7 @@
         function matrizZerarTudo() {
             if (confirm("⚠️ TEM CERTEZA? Isso vai apagar todas as colunas, linhas da matriz e remover os itens vinculados ao Frete.")) {
                 localStorage.removeItem('matriz_data');
-                freteNotes = freteNotes.filter(n => !n.colId); 
+                freteLoads.forEach(l => { l.notes = l.notes.filter(n => !n.colId); }); 
                 saveFreteNotesStorage(); calculateFrete();
                 loadMatrizState(); // Recarrega vazio (padrão)
             }
@@ -333,32 +764,28 @@
             matrizColunasExtra[matrizColunaAlvo] = { nome, nf, kg, includeFrete, legendas: textos };
            
 
-        //Compara title aberto com objetos colunas e altera tanto do localstorage como no titulo
-           var texto = document.getElementById('modalTitle').textContent;
-            texto = texto.slice(13);
-            const elementos = document.querySelectorAll('.title-container');
-            const col = JSON.parse(localStorage.getItem('matriz_data')).colunas ;
-
-            
-            
-             if (nome) {
-                    elementos[col.findIndex(m => m.title === texto )].children[0].value = nome
-                }        
-
-            // INTEGRAÇÃO COM FRETE AUTOMÁTICA
-            const existingIndex = freteNotes.findIndex(n => n.colId === matrizColunaAlvo);
-            if (includeFrete) {
-                if (existingIndex >= 0) {
-                    freteNotes[existingIndex].number = nf; freteNotes[existingIndex].place = nome; freteNotes[existingIndex].weight = parseFloat(kg) || 0;
-                } else {
-                    freteNotes.push({ colId: matrizColunaAlvo, city: 'Janaúba', number: nf, place: nome, weight: parseFloat(kg) || 0 });
-                }
-            } else {
-                if (existingIndex >= 0) freteNotes.splice(existingIndex, 1);
+                    // Atualiza o título da coluna com o nome informado (localiza pelo id da coluna, sem depender do texto do título)
+            if (nome) {
+                const thAlvo = document.getElementById(matrizColunaAlvo);
+                const inputTitulo = thAlvo ? thAlvo.querySelector('.editable-text') : null;
+                if (inputTitulo) { inputTitulo.value = nome; matrizAjustarInput(inputTitulo); }
             }
-            saveFreteNotesStorage(); calculateFrete();
-            
-            saveMatrizState(); matrizFecharModal();
+
+            // INTEGRAÇÃO COM FRETE AUTOMÁTICA (a nota entra na Carga 1, ou continua na carga em que já estiver)
+            const found = findNoteByColId(matrizColunaAlvo);
+            if (includeFrete) {
+                if (found) {
+                    const n = found.load.notes[found.index];
+                    n.number = nf; n.place = nome; n.weight = parseFloat(kg) || 0;
+                } else {
+                    freteLoads[0].notes.push({ colId: matrizColunaAlvo, city: 'Janaúba', number: nf, place: nome, weight: parseFloat(kg) || 0 });
+                }
+            } else if (found) {
+                found.load.notes.splice(found.index, 1);
+            }
+            saveFreteLoads(); renderLoads();
+
+saveMatrizState(); matrizFecharModal();
         }
 
         function matrizAdicionarLinhaCustom(nome) {
@@ -426,7 +853,7 @@
    
       // =========================================
       //  APP 3: CONFERÊNCIA DE CARGA (isolado em IIFE)
-     //    ========================================= -->
+     //  =========================================
  
 (function () {
   'use strict';
