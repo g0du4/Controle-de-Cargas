@@ -32,16 +32,18 @@
             { name: "Janaúba", p28: 15960, p24: 14490 },
             { name: "Delfinópolis", p28: 11340, p24: 10395 },
             { name: "Araçuaí", p28: 15540, p24: 13965 },
+            { name: "Jequitinhonha", p28: 15540, p24: 13965 },
             { name: "Pirapora", p28: 12600, p24: 11445 },
             { name: "Lassance", p28: 11445, p24: 10395 },
             { name: "Nova Porteirinha", p28: 15960, p24: 14490 },
             { name: "Francisco Sá", p28: 15960, p24: 14490 },
             { name: "São Francisco", p28: 16380, p24: 14910 },
-            { name: "Capitão Enéas", p28: 15960, p24: 14490 },
+            { name: "Capitão Enéas", p28: 15960, p24: 14490 },    
+            { name: "Jaíba", p28: 17010, p24: 15435 },
             { name: "Verdelândia", p28: 17010, p24: 15435 },
             { name: "Itacarambi", p28: 17010, p24: 15435 },
             { name: "Espinosa", p28: 17010, p24: 15435 },
-            { name: "Jaíba", p28: 17010, p24: 15435 }
+            { name: "Matias Cardoso", p28: 17010, p24: 15435 }
         ];
         // Mude este valor sempre que quiser forçar a lista padrão acima a sobrescrever a lista salva no navegador.
         const FRETE_CITIES_VERSION = '2026-12-12';
