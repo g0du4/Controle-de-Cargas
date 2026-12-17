@@ -1,6 +1,4 @@
-
-
-        // ==========================================
+// ==========================================
         // SISTEMA DE NAVEGAÇÃO
         // ==========================================
         function switchApp(appId) {
@@ -34,7 +32,6 @@
             { name: "Janaúba", p28: 15960, p24: 14490 },
             { name: "Delfinópolis", p28: 11340, p24: 10395 },
             { name: "Araçuaí", p28: 15540, p24: 13965 },
-	    { name: "Jequitinhonha", p28: 15540, p24: 13965 },
             { name: "Pirapora", p28: 12600, p24: 11445 },
             { name: "Lassance", p28: 11445, p24: 10395 },
             { name: "Nova Porteirinha", p28: 15960, p24: 14490 },
@@ -44,8 +41,7 @@
             { name: "Verdelândia", p28: 17010, p24: 15435 },
             { name: "Itacarambi", p28: 17010, p24: 15435 },
             { name: "Espinosa", p28: 17010, p24: 15435 },
-            { name: "Jaíba", p28: 17010, p24: 15435 },
-	    { name: "Matias Cardoso", p28: 17010, p24: 15435 }
+            { name: "Jaíba", p28: 17010, p24: 15435 }
         ];
         // Mude este valor sempre que quiser forçar a lista padrão acima a sobrescrever a lista salva no navegador.
         const FRETE_CITIES_VERSION = '2026-12-12';
@@ -236,9 +232,15 @@
                 if (items.length === 0) {
                     html = '<div class="p-3 text-xs text-gray-400">Placa nova: será salva ao confirmar.</div>';
                 } else {
-                    html = items.map(o => `<div onmousedown="event.preventDefault(); pickPlate('${loadId}', ${o.i})" class="flex items-center justify-between gap-2 px-3 py-2 hover:bg-blue-50 cursor-pointer border-b border-gray-100 last:border-b-0">
-                        <span class="text-sm font-semibold text-gray-800 break-all leading-tight">${escHtml(o.p.plate)}</span>
-                        <button type="button" title="Remover dos salvos" onmousedown="event.preventDefault(); event.stopPropagation(); removePlateFromList('${loadId}', ${o.i})" class="px-1.5 text-red-400 hover:text-red-600 font-bold">✕</button>
+                    html = items.map(o => `<div onmousedown="event.preventDefault(); pickPlate('${loadId}', ${o.i})" class="px-3 py-2 hover:bg-blue-50 cursor-pointer border-b border-gray-100 last:border-b-0">
+                        <div class="text-sm font-semibold text-gray-800 break-all leading-tight">${escHtml(o.p.plate)}</div>
+                        <div class="flex items-center justify-between mt-1">
+                            <span class="text-xs text-gray-500">${palletsLabel(o.p.pallets)}</span>
+                            <span class="flex items-center gap-1">
+                                <button type="button" title="Editar o texto da placa" onmousedown="event.preventDefault(); event.stopPropagation(); editPlateFromList('${loadId}', ${o.i})" class="px-1.5 text-gray-400 hover:text-blue-600">✎</button>
+                                <button type="button" title="Remover dos salvos" onmousedown="event.preventDefault(); event.stopPropagation(); removePlateFromList('${loadId}', ${o.i})" class="px-1.5 text-red-400 hover:text-red-600 font-bold">✕</button>
+                            </span>
+                        </div>
                     </div>`).join('');
                 }
             }
@@ -251,6 +253,14 @@
             if (confirm(`Remover a placa "${p.plate}" dos salvos?`)) {
                 fretePlates.splice(plateIndex, 1); saveFretePlates(); renderPlatesAdmin();
             }
+            const input = document.getElementById('plate-' + loadId);
+            if (input) { input.focus(); renderPlateList(loadId); }
+        }
+        // ✎ na lista: altera o texto da placa salva (as cargas que usam essa placa acompanham)
+        function editPlateFromList(loadId, plateIndex) {
+            const p = fretePlates[plateIndex]; if (!p) return;
+            const novo = prompt('Editar placa:', p.plate);
+            if (novo !== null && cleanPlate(novo) !== p.plate) renamePlate(plateIndex, novo);
             const input = document.getElementById('plate-' + loadId);
             if (input) { input.focus(); renderPlateList(loadId); }
         }
@@ -275,31 +285,18 @@
             document.querySelectorAll('input[name="carreta-' + load.id + '"]').forEach(r => { r.checked = (r.value === load.carreta); });
         }
 
-        // Confirma a placa do campo:
-        //  - se é uma placa já salva (outra), carrega os paletes dela;
-        //  - se o campo já tinha uma placa salva e o texto foi alterado, a placa salva passa a ter o novo texto (mesmos paletes);
-        //  - se o campo estava vazio e a placa é nova, ela é salva na lista.
+        // Confirma a placa digitada/escolhida: se já existe, carrega os paletes dela; se é nova, salva na lista.
         // Apagar o texto do campo NÃO apaga a placa da lista e o cálculo segue normal.
         function commitPlate(loadId, value) {
             const load = getLoad(loadId); if (!load) return;
             const clean = cleanPlate(value);
-            const prev = load.plate;
-            const prevIdx = prev ? findPlateIndex(prev) : -1;
             load.plate = clean;
             if (clean) {
                 const idx = findPlateIndex(clean);
-                if (idx >= 0 && idx !== prevIdx) {
-                    // escolheu/digitou outra placa que já existe
+                if (idx >= 0) {
                     load.plate = fretePlates[idx].plate;
                     load.carreta = fretePlates[idx].pallets;
                     syncCarretaRadios(load);
-                } else if (prevIdx >= 0) {
-                    // alterou o texto da placa que estava no campo: salva a alteração na placa salva
-                    const oldPlate = fretePlates[prevIdx].plate;
-                    fretePlates[prevIdx].plate = clean;
-                    freteLoads.forEach(l => { if (l.id !== load.id && plateKey(l.plate) === plateKey(oldPlate)) l.plate = clean; });
-                    saveFretePlates(); renderPlatesAdmin();
-                    if (freteLoads.length > 1) { saveFreteLoads(); renderLoads(); return; }
                 } else {
                     fretePlates.push({ plate: clean, pallets: load.carreta });
                     saveFretePlates(); renderPlatesAdmin();
@@ -1596,5 +1593,3 @@ saveMatrizState(); matrizFecharModal();
     });
   });
 })();
-
-    
