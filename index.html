@@ -44,50 +44,11 @@
                 <p class="text-blue-100 text-sm mt-1">Gerenciamento dinâmico e inserção direta em linha</p>
             </header>
 
-            <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 space-y-6">
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-center bg-gray-50 p-4 rounded-xl border border-gray-100">
-                    <div>
-                        <label class="block text-xs font-bold uppercase text-gray-500 mb-1.5">🚛 Tipo de Carreta</label>
-                        <div class="grid grid-cols-2 gap-2">
-                            <label class="border bg-white p-2 rounded-lg text-center cursor-pointer block hover:bg-gray-50 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50 text-sm shadow-sm">
-                                <input type="radio" name="carretaType" value="p28" checked onchange="calculateFrete()" class="hidden">
-                                <span class="block font-semibold text-gray-800">28 Paletes</span>
-                            </label>
-                            <label class="border bg-white p-2 rounded-lg text-center cursor-pointer block hover:bg-gray-50 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50 text-sm shadow-sm">
-                                <input type="radio" name="carretaType" value="p24" onchange="calculateFrete()" class="hidden">
-                                <span class="block font-semibold text-gray-800">24 Paletes</span>
-                            </label>
-                        </div>
-                    </div>
-                    <div class="bg-white p-3 rounded-lg border border-gray-200 shadow-sm h-full flex flex-col justify-center">
-                        <span class="text-xs text-gray-400 block uppercase font-bold">Peso Total Carga</span>
-                        <span id="totalWeightDisplay" class="text-xl font-bold text-gray-800">0 KG</span>
-                    </div>
-                    <div class="bg-white p-3 rounded-lg border border-gray-200 shadow-sm h-full flex flex-col justify-center">
-                        <span class="text-xs text-gray-400 block uppercase font-bold">Total Distribuído</span>
-                        <span id="totalDistributedDisplay" class="text-xl font-bold text-green-700">R$ 0,00</span>
-                    </div>
-                </div>
+            <div id="loadsContainer" class="space-y-6"></div>
 
-                <div>
-                    <h2 class="text-lg font-semibold text-gray-800 mb-3 flex items-center gap-2"><span>📊</span> Notas Fiscais e Detalhamento da Viagem</h2>
-                    <div class="overflow-x-auto">
-                        <table class="w-full text-sm text-left text-gray-600">
-                            <thead class="text-xs uppercase bg-gray-100 text-gray-700 border-b">
-                                <tr>
-                                    <th class="p-3 w-1/6">Nota</th>
-                                    <th class="p-3 w-1/4">Município Destino</th>
-                                    <th class="p-3 w-1/4">Lugar / Cliente</th>
-                                    <th class="p-3 w-1/6">Peso (KG)</th>
-                                    <th class="p-3 text-right w-1/6">Valor do Frete</th>
-                                    <th class="p-3 text-center w-24">Ações</th>
-                                </tr>
-                            </thead>
-                            <tbody id="notesTableBody" class="divide-y divide-gray-100"></tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
+            <button onclick="addLoad()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm py-2 rounded-lg transition shadow-sm">+ Adicionar Carga</button>
+
+            <div id="grandTotalBox" class="hidden bg-white p-6 rounded-xl shadow-sm border border-gray-200"></div>
 
             <section class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 mt-6">
                 <h2 class="text-lg font-semibold text-gray-800 mb-2 flex items-center gap-2"><span>⚙️</span> Gerenciar Municípios</h2>
